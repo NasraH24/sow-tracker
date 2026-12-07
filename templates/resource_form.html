@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted small"><a href="{{ url_for('sow_detail', sow_id=sow.id) }}">{{ sow.reference }} · {{ sow.title }}</a></p>
+    <h1>{{ heading }}</h1>
+  </div>
+</div>
+<form class="card form" method="post">
+  <div class="form-grid">
+    <div><label for="name">Name</label><input id="name" name="name" value="{{ form.name or '' }}" required></div>
+    <div><label for="role_title">Role title</label><input id="role_title" name="role_title" value="{{ form.role_title or '' }}" required></div>
+    <div><label for="day_rate">Day rate (£)</label><input id="day_rate" type="number" name="day_rate" step="0.01" min="0" value="{{ form.day_rate if form.day_rate is not none else '' }}" required></div>
+    <div><label for="cost_rate">Cost rate (£)</label><input id="cost_rate" type="number" name="cost_rate" step="0.01" min="0" value="{{ form.cost_rate if form.cost_rate is not none else '' }}" required></div>
+    <div>
+      <label for="ccn_id">Under</label>
+      <select id="ccn_id" name="ccn_id">
+        <option value="">Original SOW</option>
+        {% for c in ccns %}<option value="{{ c.id }}" {{ 'selected' if form.ccn_id | string == c.id | string else '' }}>{{ c.reference }}</option>{% endfor %}
+      </select>
+    </div>
+    <div><label for="start_date">Start date</label><input id="start_date" type="date" name="start_date" value="{{ form.start_date or '' }}" required></div>
+    <div><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ form.end_date or '' }}" required></div>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">Save resource</button>
+    <a class="btn secondary" href="{{ url_for('sow_detail', sow_id=sow.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

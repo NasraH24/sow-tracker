@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "macros.html" import budget, gp_badge %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="muted">Portfolio overview as of {{ today | nice }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('new_sow') }}">+ New SOW</a>
+</div>
+
+<section class="tiles">
+  <a class="tile green" href="{{ url_for('sows', status='Live') }}"><span>Live SOWs</span><b>{{ s.live }}</b><small>of {{ s.total }} in total</small></a>
+  <a class="tile amber" href="{{ url_for('sows', status='Ending soon') }}"><span>Ending in {{ soon_days }} days</span><b>{{ s.ending }}</b><small>SOWs to extend or close</small></a>
+  <a class="tile grey" href="{{ url_for('sows', status='Ended') }}"><span>Ended SOWs</span><b>{{ s.ended }}</b><small>{{ s.upcoming }} upcoming</small></a>
+  <div class="tile purple"><span>CCNs</span><b>{{ s.ccns }}</b><small>linked to {{ s.sows_with_ccns }} SOWs</small></div>
+  <a class="tile teal" href="{{ url_for('resources', status='Live') }}"><span>Resources</span><b>{{ s.people }}</b><small>{{ s.active_people }} active now</small></a>
+</section>
+
+<section class="tiles">
+  <div class="tile navy"><span>Total contract value</span><b>{{ s.total_value | money }}</b><small>SOWs {{ s.sow_value | money }} · CCNs {{ s.ccn_value | money }}</small></div>
+  <div class="tile {{ 'red' if s.gp < gp_target else 'green' }}"><span>Gross profit</span><b>{{ s.gp | pct }}</b><small>{{ s.profit | money }} on {{ s.billed | money }} billed · target {{ gp_target }}%</small></div>
+  {% for p in programmes %}
+  <a class="tile programme" href="{{ url_for('sows', programme=p.name) }}">
+    <span>{{ p.name }}</span><b>{{ p.value | money }}</b>
+    <small>{{ p.sows }} SOWs · {{ p.live }} live · {{ p.ccns }} CCNs · {{ p.people }} active people</small>
+    <div class="tile-gp">GP {{ gp_badge(p.gp) }}</div>
+  </a>
+  {% endfor %}
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Ending in the next {{ soon_days }} days</h2>
+    {% if ending_sows or leaving %}
+    <ul class="list">
+      {% for x in ending_sows %}
+      <li>
+        <div><a class="who" href="{{ url_for('sow_detail', sow_id=x.id) }}">{{ x.reference }}</a> <span class="muted">{{ x.title }}</span></div>
+        <span class="pill ending-soon">SOW ends {{ x.end | nice }}</span>
+      </li>
+      {% endfor %}
+      {% for r in leaving %}
+      <li>
+        <div><span class="who">{{ r.name }}</span> <span class="muted">{{ r.role_title }} · {{ r.sow_reference }}</span></div>
+        <span class="pill ending-soon">Leaves {{ r.end_date | nice }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if leaving_count > leaving | length %}
+    <p class="small"><a href="{{ url_for('resources', status='Ending soon') }}">View all {{ leaving_count }} people leaving →</a></p>
+    {% endif %}
+    {% else %}
+    <p class="empty">Nothing is ending soon.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Largest live SOWs</h2><a class="small" href="{{ url_for('sows', status='Live') }}">View all →</a></div>
+    {% for x in top_live %}
+    <div class="value-row">
+      <a class="who" href="{{ url_for('sow_detail', sow_id=x.id) }}">{{ x.reference }}</a>
+      <div class="hbar"><div style="width: {{ x.total_value / max_value * 100 }}%"></div></div>
+      <span class="num">{{ x.total_value | money }}</span>
+      <div class="title"><span>{{ x.title }} · {{ x.programme }}</span><span>{{ budget(x.used) }} committed</span></div>
+    </div>
+    {% else %}
+    <p class="empty">No live SOWs.</p>
+    {% endfor %}
+  </section>
+</div>
+
+<section class="card" style="margin-top: 22px">
+  <div class="card-head">
+    <h2>SOWs below {{ gp_target }}% gross profit</h2>
+    <span class="muted small">Live and upcoming only</span>
+  </div>
+  {% if low_gp %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Reference</th><th>Title</th><th>Programme</th><th class="num">Billed value</th><th class="num">Cost</th><th class="num">Profit</th><th class="num">GP%</th></tr></thead>
+      <tbody>
+        {% for x in low_gp %}
+        <tr>
+          <td><a class="who" href="{{ url_for('sow_detail', sow_id=x.id) }}">{{ x.reference }}</a></td>
+          <td class="wrap">{{ x.title }}</td>
+          <td>{{ x.programme }}</td>
+          <td class="num">{{ x.billed | money }}</td>
+          <td class="num">{{ x.cost | money }}</td>
+          <td class="num">{{ (x.billed - x.cost) | money }}</td>
+          <td class="num">{{ gp_badge(x.gp) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">Every live and upcoming SOW is at or above {{ gp_target }}%.</p>
+  {% endif %}
+</section>
+{% endblock %}

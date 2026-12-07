@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted small"><a href="{{ url_for('sow_detail', sow_id=sow.id) }}">{{ sow.reference }} · {{ sow.title }}</a></p>
+    <h1>{{ heading }}</h1>
+  </div>
+</div>
+<form class="card form" method="post">
+  <div class="form-grid">
+    <div><label for="reference">CCN reference</label><input id="reference" name="reference" value="{{ form.reference or '' }}" placeholder="CCN-020" required></div>
+    <div><label for="po_number">PO number</label><input id="po_number" name="po_number" value="{{ form.po_number or '' }}"></div>
+    <div>
+      <label for="change_type">Change type</label>
+      <select id="change_type" name="change_type" required>
+        <option value="">Choose…</option>
+        {% for t in types %}<option {{ 'selected' if t == form.change_type else '' }}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="full"><label for="description">Description</label><input id="description" name="description" value="{{ form.description or '' }}" placeholder="What the change covers"></div>
+    <div><label for="start_date">Start date</label><input id="start_date" type="date" name="start_date" value="{{ form.start_date or '' }}" required></div>
+    <div><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ form.end_date or '' }}" required></div>
+    <div><label for="value">Value (£)</label><input id="value" type="number" name="value" step="0.01" min="0" value="{{ form.value if form.value is not none else '' }}"></div>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">Save CCN</button>
+    <a class="btn secondary" href="{{ url_for('sow_detail', sow_id=sow.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

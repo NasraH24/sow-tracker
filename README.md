@@ -1,41 +1,41 @@
 # SOW & CCN Tracker
 
-A small web app for tracking Statements of Work (SOWs), Contract Change Notes (CCNs) and the resources assigned to them: role title, day rate and dates.
+A web app for tracking Statements of Work (SOWs), Contract Change Notes (CCNs) and the resources assigned to them, deployed on AWS ECS Fargate with Terraform.
 
-The home page is a dashboard showing live, ended and upcoming SOWs, how many CCNs are linked to SOWs, total resources, and the total contract value of SOWs and CCNs.
+## Features
 
-The app is deliberately simple. The point of the project is the AWS infrastructure: ECS Fargate, provisioned with Terraform and deployed with CI/CD.
+- Dashboard: live, ending-soon, ended and upcoming SOWs, CCNs, resources, total contract value and a split by programme
+- Ending in the next 30 days: SOWs and resources about to end, for renewals and leavers
+- Budget committed: billed value (day rate × working days) against SOW and CCN value
+- Gross profit: cost rate per resource, with GP% by resource, SOW and programme, and a list of SOWs below the 30% target
+- Add, edit and delete SOWs, CCNs and resources
+- CCN types: extension, additional resources and additional deliverables
+- Search and filter SOWs and resources by status and programme
+- Export resources to CSV
+- `/health` endpoint for the load balancer
+
+Sample data (in `sample_data.json`) is fictional: 25 SOWs across two programmes for a public sector client, 19 CCNs and around 340 senior resources, each with a day rate and a cost rate. Dates are generated relative to today, so the dashboard always shows a realistic mix of live, ending and upcoming work.
 
 ## Run locally
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python app.py
-```
-
-Open http://localhost:8000. Sample (fictional) data loads on first run.
-
-## Run in Docker
 
 ```bash
 docker build -t sow-tracker .
 docker run -p 8000:8000 sow-tracker
 ```
 
-## Endpoints
+Open http://localhost:8000.
 
-| Path | What it does |
-|---|---|
-| `/` | Dashboard and list of all SOWs |
-| `/sow/new` | Add a SOW |
-| `/sow/<id>/edit` | Edit a SOW (fix typos, dates, PO, value) |
-| `/sow/<id>` | SOW detail: CCNs, resources, add forms |
-| `/health` | Health check for the load balancer |
+## Infrastructure
+
+Terraform in `terraform/` builds:
+
+- ECR repository for the image
+- VPC with two public subnets across two availability zones
+- Application Load Balancer with a `/health` check
+- ECS Fargate cluster and service
+- CloudWatch logs and an alarm that emails when no healthy containers are running
 
 ## Notes
 
-- Data is stored in SQLite at `DATABASE_PATH`. On ECS this is lost when a task restarts; moving to RDS Postgres is a planned next step.
-- A SOW is Live between its start and end dates, Ended after its end date, and Upcoming before its start date.
-- Resources are counted as distinct people; one person on a SOW and a CCN counts once.
-- All sample data is fictional.
+- Data is stored in SQLite, so it resets when the container restarts. Moving to RDS Postgres is a planned next step.
+- A SOW's end date includes any CCN that extends it.

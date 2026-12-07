@@ -3,40 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SOW &amp; CCN Tracker</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2933; }
-    header { background: #1f3a5f; color: #fff; padding: 14px 24px; }
-    header a { color: #fff; text-decoration: none; font-weight: 600; }
-    main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-    table { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 24px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e6ea; font-size: 14px; }
-    th { background: #eef1f5; }
-    form.inline { display: flex; flex-wrap: wrap; gap: 8px; background: #fff; padding: 12px; margin-bottom: 24px; }
-    form.inline input, form.inline select { padding: 6px; }
-    label { display: block; margin: 10px 0 4px; font-size: 14px; }
-    input, select { font-size: 14px; }
-    button, .button { background: #1f3a5f; color: #fff; border: 0; padding: 7px 14px; cursor: pointer; text-decoration: none; font-size: 14px; }
-    .error { background: #fde8e8; color: #9b1c1c; padding: 10px; margin-bottom: 16px; }
-    .meta { color: #52606d; }
-    .num { text-align: right; white-space: nowrap; }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 28px; }
-    .tile { background: #fff; padding: 14px 16px; border-top: 4px solid #1f3a5f; }
-    .tile.wide { grid-column: span 2; }
-    .tile span { display: block; font-size: 13px; color: #52606d; }
-    .tile b { display: block; font-size: 30px; margin: 4px 0; }
-    .tile small { color: #52606d; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
-    .pill.live { background: #def7ec; color: #03543f; }
-    .pill.ended { background: #e5e7eb; color: #374151; }
-    .pill.upcoming { background: #e1effe; color: #1e429f; }
-    @media (max-width: 500px) { .tile.wide { grid-column: auto; } }
-  </style>
+  <title>{% block title %}SOW &amp; CCN Tracker{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header><a href="{{ url_for('index') }}">SOW &amp; CCN Tracker</a></header>
+  {% set ep = request.endpoint or '' %}
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">ST</span>SOW &amp; CCN Tracker</a>
+    <nav>
+      <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' else '' }}">Dashboard</a>
+      <a href="{{ url_for('sows') }}" class="{{ 'active' if 'sow' in ep or 'ccn' in ep else '' }}">SOWs</a>
+      <a href="{{ url_for('resources') }}" class="{{ 'active' if ep == 'resources' else '' }}">Resources</a>
+    </nav>
+  </header>
   <main>
-    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    {% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>

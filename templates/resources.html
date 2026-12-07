@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill, gp_badge %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Resources</h1>
+    <p class="muted">{{ resources | length }} assignment{{ '' if resources | length == 1 else 's' }} across all SOWs</p>
+  </div>
+  <a class="btn secondary" href="{{ url_for('resources_csv') }}">Export CSV</a>
+</div>
+
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search name, role, SOW or CCN">
+  <select name="status" onchange="this.form.submit()">
+    {% for value, label in [('', 'All statuses'), ('Live', 'Active'), ('Ending soon', 'Ending soon'), ('Upcoming', 'Upcoming'), ('Ended', 'Ended')] %}
+    <option value="{{ value }}" {{ 'selected' if value == wanted else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="programme" onchange="this.form.submit()">
+    <option value="">All programmes</option>
+    {% for p in programmes %}<option {{ 'selected' if p == programme else '' }}>{{ p }}</option>{% endfor %}
+  </select>
+  <button class="btn secondary" type="submit">Search</button>
+  {% if q or wanted or programme %}<a class="btn secondary" href="{{ url_for('resources') }}">Clear</a>{% endif %}
+</form>
+
+<section class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Name</th><th>Role title</th><th>Programme</th><th>SOW</th><th>Under</th><th class="num">Day rate</th><th class="num">Cost rate</th><th class="num">GP%</th><th>Start</th><th>End</th><th>Status</th><th class="num">Billed value</th><th></th></tr></thead>
+      <tbody>
+        {% for r in resources %}
+        <tr>
+          <td class="who">{{ r.name }}</td>
+          <td>{{ r.role_title }}</td>
+          <td>{{ r.programme }}</td>
+          <td><a href="{{ url_for('sow_detail', sow_id=r.sow_id) }}">{{ r.sow_reference }}</a></td>
+          <td>{{ r.ccn_reference or 'Original SOW' }}</td>
+          <td class="num">{{ r.day_rate | money }}</td>
+          <td class="num">{{ r.cost_rate | money }}</td>
+          <td class="num">{{ gp_badge(r.gp) }}</td>
+          <td>{{ r.start_date | nice }}</td>
+          <td>{{ r.end_date | nice }}</td>
+          <td>{{ pill(r.status) }}</td>
+          <td class="num">{{ r.billed | money }}</td>
+          <td><a href="{{ url_for('edit_resource', resource_id=r.id) }}">Edit</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="13" class="empty">No resources match your search.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill, budget, gp_badge %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Statements of Work</h1>
+    <p class="muted">{{ sows | length }} SOW{{ '' if sows | length == 1 else 's' }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('new_sow') }}">+ New SOW</a>
+</div>
+
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search reference, title or PO">
+  <select name="status" onchange="this.form.submit()">
+    {% for option in ['', 'Live', 'Ending soon', 'Upcoming', 'Ended'] %}
+    <option value="{{ option }}" {{ 'selected' if option == wanted else '' }}>{{ option or 'All statuses' }}</option>
+    {% endfor %}
+  </select>
+  <select name="programme" onchange="this.form.submit()">
+    <option value="">All programmes</option>
+    {% for p in programmes %}<option {{ 'selected' if p == programme else '' }}>{{ p }}</option>{% endfor %}
+  </select>
+  <button class="btn secondary" type="submit">Search</button>
+  {% if q or wanted or programme %}<a class="btn secondary" href="{{ url_for('sows') }}">Clear</a>{% endif %}
+</form>
+
+<section class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Reference</th><th>Title</th><th>Programme</th><th>Status</th><th>Start</th><th>End (incl. CCNs)</th><th>PO number</th><th class="num">Total value</th><th>Budget committed</th><th class="num">GP%</th><th class="num">CCNs</th><th class="num">Resources</th></tr>
+      </thead>
+      <tbody>
+        {% for s in sows %}
+        <tr>
+          <td><a class="who" href="{{ url_for('sow_detail', sow_id=s.id) }}">{{ s.reference }}</a></td>
+          <td class="wrap">{{ s.title }}</td>
+          <td>{{ s.programme }}</td>
+          <td>{{ pill(s.status) }}</td>
+          <td>{{ s.start_date | nice }}</td>
+          <td>{{ s.end | nice }}</td>
+          <td>{{ s.po_number or '—' }}</td>
+          <td class="num">{{ s.total_value | money }}</td>
+          <td>{{ budget(s.used) }}</td>
+          <td class="num">{{ gp_badge(s.gp) }}</td>
+          <td class="num">{{ s.ccn_count }}</td>
+          <td class="num">{{ s.resource_count }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="12" class="empty">No SOWs match your search.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<p class="muted small">Budget committed is the billed value of assigned resources (day rate × working days) as a share of the SOW and CCN value. GP% is billed value minus cost (cost rate × working days), as a share of billed value. Target: {{ gp_target }}% or above.</p>
+{% endblock %}

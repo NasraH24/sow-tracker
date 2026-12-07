@@ -1,0 +1,9 @@
+{% macro pill(status) %}<span class="pill {{ status | lower | replace(' ', '-') }}">{{ status }}</span>{% endmacro %}
+
+{% macro budget(used) %}<span class="budget"><span class="{{ 'over' if used >= 100 else 'warn' if used >= 90 else 'ok' }}" style="width: {{ [used, 100] | min }}%"></span></span><span class="budget-label">{{ '%.0f' % used }}%</span>{% endmacro %}
+
+{% macro delete_button(action, message, label='Delete', cls='link-btn') %}
+<form method="post" action="{{ action }}" onsubmit="return confirm('{{ message }}')"><button class="{{ cls }}" type="submit">{{ label }}</button></form>
+{% endmacro %}
+
+{% macro gp_badge(value) %}<span class="gp {{ 'gp-low' if value < gp_target else 'gp-ok' }}">{{ value | pct }}</span>{% endmacro %}

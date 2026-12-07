@@ -1,37 +1,38 @@
-"""SOW & CCN Tracker - a small Flask app for tracking Statements of Work,
-Contract Change Notes (CCNs) and the resources assigned to them.
-
-Storage is SQLite for now (path set by DATABASE_PATH). Swap to RDS later.
-"""
+import csv
+import io
+import json
 import os
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
-from flask import Flask, g, redirect, render_template, request, url_for, abort
+from flask import Flask, Response, abort, flash, g, redirect, render_template, request, url_for
 
 DB_PATH = os.environ.get("DATABASE_PATH", "tracker.db")
+ENDING_SOON_DAYS = 30
+GP_TARGET = 30
+PROGRAMMES = ["Programme A", "Programme B"]
+CCN_TYPES = ["Extension", "Additional resources", "Additional deliverables"]
 
 app = Flask(__name__)
-
-
-@app.template_filter("money")
-def money(v):
-    return f"£{v:,.0f}"
+app.secret_key = os.environ.get("SECRET_KEY", "dev")
+app.jinja_env.globals["gp_target"] = GP_TARGET
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sow (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    reference   TEXT NOT NULL UNIQUE,
-    title       TEXT NOT NULL,
-    start_date  TEXT NOT NULL,
-    end_date    TEXT NOT NULL,
-    po_number   TEXT,
-    value       REAL NOT NULL DEFAULT 0
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference  TEXT NOT NULL UNIQUE,
+    title      TEXT NOT NULL,
+    programme  TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL,
+    po_number  TEXT,
+    value      REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS ccn (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     sow_id      INTEGER NOT NULL REFERENCES sow(id) ON DELETE CASCADE,
     reference   TEXT NOT NULL,
+    change_type TEXT NOT NULL,
     description TEXT,
     start_date  TEXT NOT NULL,
     end_date    TEXT NOT NULL,
@@ -39,34 +40,54 @@ CREATE TABLE IF NOT EXISTS ccn (
     value       REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS resource (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    sow_id      INTEGER NOT NULL REFERENCES sow(id) ON DELETE CASCADE,
-    ccn_id      INTEGER REFERENCES ccn(id) ON DELETE SET NULL,
-    name        TEXT NOT NULL,
-    role_title  TEXT NOT NULL,
-    day_rate    REAL NOT NULL,
-    start_date  TEXT NOT NULL,
-    end_date    TEXT NOT NULL
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    sow_id     INTEGER NOT NULL REFERENCES sow(id) ON DELETE CASCADE,
+    ccn_id     INTEGER REFERENCES ccn(id) ON DELETE SET NULL,
+    name       TEXT NOT NULL,
+    role_title TEXT NOT NULL,
+    day_rate   REAL NOT NULL,
+    cost_rate  REAL NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL
 );
 """
 
-# Fictional sample data so the app isn't empty on first run.
-SEED_SOWS = [
-    ("SOW-001", "Data Platform Discovery", "2026-01-05", "2026-06-30", "PO-40011", 145000),
-    ("SOW-002", "Cloud Migration Phase 1", "2026-03-02", "2026-12-18", "PO-40027", 220000),
-    ("SOW-003", "Service Desk Transition", "2027-01-11", "2027-07-30", "PO-40102", 98000),
-]
-SEED_CCNS = [
-    (1, "CCN-001", "Extend discovery by 3 months", "2026-07-01", "2026-09-30", "PO-40088", 72000),
-    (2, "CCN-002", "Add a second cloud engineer", "2026-06-01", "2026-12-18", "PO-40095", 90000),
-]
-SEED_RESOURCES = [
-    (1, None, "Alex Morgan", "Delivery Manager", 650, "2026-01-05", "2026-06-30"),
-    (1, None, "Sam Patel", "Data Engineer", 575, "2026-01-05", "2026-06-30"),
-    (1, 1, "Sam Patel", "Data Engineer", 575, "2026-07-01", "2026-09-30"),
-    (2, None, "Jordan Lee", "Cloud Engineer", 600, "2026-03-02", "2026-12-18"),
-    (2, 2, "Priya Shah", "Cloud Engineer", 600, "2026-06-01", "2026-12-18"),
-]
+SOW_FIELDS = ["reference", "title", "programme", "start_date", "end_date", "po_number", "value"]
+CCN_FIELDS = ["reference", "change_type", "description", "start_date", "end_date", "po_number", "value"]
+RESOURCE_FIELDS = ["name", "role_title", "day_rate", "cost_rate", "start_date", "end_date", "ccn_id"]
+
+
+def days_from_today(n):
+    return (date.today() + timedelta(days=n)).isoformat()
+
+
+def seed(db):
+    with open(os.path.join(os.path.dirname(__file__), "sample_data.json")) as f:
+        data = json.load(f)
+    d = days_from_today
+    db.executemany(
+        f"INSERT INTO sow ({', '.join(SOW_FIELDS)}) VALUES (?,?,?,?,?,?,?)",
+        [(ref, title, prog, d(start), d(end), po, value) for ref, title, prog, start, end, po, value in data["sows"]],
+    )
+    db.executemany(
+        f"INSERT INTO ccn (sow_id, {', '.join(CCN_FIELDS)}) VALUES (?,?,?,?,?,?,?,?)",
+        [(sow, ref, kind, desc, d(start), d(end), po, value) for sow, ref, kind, desc, start, end, po, value in data["ccns"]],
+    )
+    ccn_ids = {ref: cid for cid, ref in db.execute("SELECT id, reference FROM ccn")}
+    db.executemany(
+        "INSERT INTO resource (sow_id, ccn_id, name, role_title, day_rate, cost_rate, start_date, end_date) VALUES (?,?,?,?,?,?,?,?)",
+        [(sow, ccn_ids.get(ccn), name, role, rate, cost, d(start), d(end))
+         for sow, ccn, name, role, rate, cost, start, end in data["resources"]],
+    )
+
+
+def init_db():
+    db = sqlite3.connect(DB_PATH)
+    db.executescript(SCHEMA)
+    if db.execute("SELECT COUNT(*) FROM sow").fetchone()[0] == 0:
+        seed(db)
+    db.commit()
+    db.close()
 
 
 def get_db():
@@ -84,215 +105,379 @@ def close_db(_exc):
         db.close()
 
 
-def init_db():
-    db = sqlite3.connect(DB_PATH)
-    db.executescript(SCHEMA)
-    # Databases from the first version have no value column: add it.
-    for table in ("sow", "ccn"):
-        cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
-        if "value" not in cols:
-            db.execute(f"ALTER TABLE {table} ADD COLUMN value REAL NOT NULL DEFAULT 0")
-    if db.execute("SELECT COUNT(*) FROM sow").fetchone()[0] == 0:
-        db.executemany(
-            "INSERT INTO sow (reference, title, start_date, end_date, po_number, value) VALUES (?,?,?,?,?,?)",
-            SEED_SOWS,
-        )
-        db.executemany(
-            "INSERT INTO ccn (sow_id, reference, description, start_date, end_date, po_number, value) VALUES (?,?,?,?,?,?,?)",
-            SEED_CCNS,
-        )
-        db.executemany(
-            "INSERT INTO resource (sow_id, ccn_id, name, role_title, day_rate, start_date, end_date) VALUES (?,?,?,?,?,?,?)",
-            SEED_RESOURCES,
-        )
-    db.commit()
-    db.close()
+@app.template_filter("money")
+def money(v):
+    return f"£{v:,.0f}"
 
 
-def check_dates(start, end):
-    """Return an error message if dates are missing or the wrong way round."""
-    try:
-        s, e = date.fromisoformat(start), date.fromisoformat(end)
-    except ValueError:
-        return "Dates must be in YYYY-MM-DD format."
-    if e < s:
-        return "End date can't be before start date."
-    return None
+@app.template_filter("pct")
+def pct(v):
+    return f"{v:.1f}%"
 
 
-def parse_value(raw):
-    """Contract value: blank means 0, otherwise must be a non-negative number."""
-    if not raw:
-        return 0.0, None
-    try:
-        v = float(raw)
-    except ValueError:
-        return None, "Value must be a number."
-    if v < 0:
-        return None, "Value can't be negative."
-    return v, None
+def gp(billed, cost):
+    return (billed - cost) / billed * 100 if billed else 0
 
 
-def validate_sow(form):
-    error = check_dates(form.get("start_date", ""), form.get("end_date", ""))
-    if not error and not (form.get("reference", "").strip() and form.get("title", "").strip()):
-        error = "Reference and title are required."
-    value, value_error = parse_value(form.get("value", ""))
-    return value, error or value_error
+@app.template_filter("nice")
+def nice_date(v):
+    d = date.fromisoformat(v)
+    return f"{d.day} {d:%b %Y}"
 
 
-def sow_status(sow, today):
-    if sow["start_date"] > today:
+def working_days(start, end):
+    s, e = date.fromisoformat(start), date.fromisoformat(end)
+    return sum(1 for i in range((e - s).days + 1) if (s + timedelta(days=i)).weekday() < 5)
+
+
+def status(start, end, active="Live"):
+    today = date.today().isoformat()
+    if start > today:
         return "Upcoming"
-    if sow["end_date"] < today:
+    if end < today:
         return "Ended"
-    return "Live"
+    if end <= days_from_today(ENDING_SOON_DAYS):
+        return "Ending soon"
+    return active
 
 
-# ---------- Routes ----------
+def resource_rows(sow_id=None):
+    sql = """SELECT r.*, s.reference AS sow_reference, s.programme, c.reference AS ccn_reference
+             FROM resource r
+             JOIN sow s ON s.id = r.sow_id
+             LEFT JOIN ccn c ON c.id = r.ccn_id"""
+    args = []
+    if sow_id is not None:
+        sql += " WHERE r.sow_id = ?"
+        args.append(sow_id)
+    rows = []
+    for r in get_db().execute(sql + " ORDER BY r.end_date, r.name", args):
+        r = dict(r)
+        r["days"] = working_days(r["start_date"], r["end_date"])
+        r["billed"] = r["days"] * r["day_rate"]
+        r["cost"] = r["days"] * r["cost_rate"]
+        r["gp"] = gp(r["billed"], r["cost"])
+        r["status"] = status(r["start_date"], r["end_date"], "Active")
+        rows.append(r)
+    return rows
+
+
+def sow_rows():
+    db = get_db()
+    ccns = [dict(c) for c in db.execute("SELECT * FROM ccn")]
+    resources = resource_rows()
+    rows = []
+    for s in db.execute("SELECT * FROM sow ORDER BY start_date DESC"):
+        s = dict(s)
+        own_ccns = [c for c in ccns if c["sow_id"] == s["id"]]
+        own_resources = [r for r in resources if r["sow_id"] == s["id"]]
+        s["end"] = max([s["end_date"]] + [c["end_date"] for c in own_ccns])
+        s["ccn_count"] = len(own_ccns)
+        s["ccn_value"] = sum(c["value"] for c in own_ccns)
+        s["total_value"] = s["value"] + s["ccn_value"]
+        s["resource_count"] = len({r["name"] for r in own_resources})
+        s["billed"] = sum(r["billed"] for r in own_resources)
+        s["cost"] = sum(r["cost"] for r in own_resources)
+        s["gp"] = gp(s["billed"], s["cost"])
+        s["used"] = s["billed"] / s["total_value"] * 100 if s["total_value"] else 0
+        s["status"] = status(s["start_date"], s["end"])
+        rows.append(s)
+    return rows
+
+
+def get_or_404(table, row_id):
+    row = get_db().execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+
+def clean(form, fields, required, numbers):
+    data = {f: form.get(f, "").strip() for f in fields}
+    missing = [f.replace("_", " ") for f in required if not data[f]]
+    if missing:
+        return data, f"Please fill in: {', '.join(missing)}."
+    try:
+        start, end = date.fromisoformat(data["start_date"]), date.fromisoformat(data["end_date"])
+    except ValueError:
+        return data, "Dates must be in YYYY-MM-DD format."
+    if end < start:
+        return data, "End date can't be before start date."
+    for number in numbers:
+        label = number.replace("_", " ").capitalize()
+        try:
+            data[number] = float(data[number] or 0)
+        except ValueError:
+            return data, f"{label} must be a number."
+        if data[number] < 0:
+            return data, f"{label} can't be negative."
+    return data, None
+
+
+def clean_sow(form):
+    data, error = clean(form, SOW_FIELDS, ["reference", "title", "programme", "start_date", "end_date"], ["value"])
+    if not error and data["programme"] not in PROGRAMMES:
+        error = "Choose a programme."
+    return data, error
+
+
+def clean_ccn(form):
+    data, error = clean(form, CCN_FIELDS, ["reference", "change_type", "start_date", "end_date"], ["value"])
+    if not error and data["change_type"] not in CCN_TYPES:
+        error = "Choose a change type."
+    return data, error
+
+
+def insert(table, data):
+    cols = ", ".join(data)
+    marks = ", ".join("?" for _ in data)
+    return get_db().execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(data.values()))
+
+
+def update(table, row_id, data):
+    sets = ", ".join(f"{c} = ?" for c in data)
+    get_db().execute(f"UPDATE {table} SET {sets} WHERE id = ?", [*data.values(), row_id])
+
+
+def matches(row, q, wanted, programme, keys):
+    if programme and row["programme"] != programme:
+        return False
+    if wanted == "Live" and row["status"] not in ("Live", "Active", "Ending soon"):
+        return False
+    if wanted and wanted != "Live" and row["status"] != wanted:
+        return False
+    return not q or any(q in str(row[k] or "").lower() for k in keys)
+
 
 @app.route("/health")
 def health():
-    """Used by the load balancer health check."""
     get_db().execute("SELECT 1")
     return {"status": "ok"}
 
 
 @app.route("/")
-def index():
-    db = get_db()
-    today = date.today().isoformat()
-    sows = db.execute(
-        """SELECT s.*,
-                  (SELECT COUNT(*) FROM ccn c WHERE c.sow_id = s.id) AS ccn_count,
-                  (SELECT COALESCE(SUM(c.value), 0) FROM ccn c WHERE c.sow_id = s.id) AS ccn_value,
-                  (SELECT COUNT(*) FROM resource r WHERE r.sow_id = s.id) AS resource_count
-           FROM sow s ORDER BY s.start_date DESC"""
-    ).fetchall()
-    sows = [dict(s, status=sow_status(s, today)) for s in sows]
-
-    sow_value = sum(s["value"] for s in sows)
-    ccn_value = sum(s["ccn_value"] for s in sows)
+def dashboard():
+    sows = sow_rows()
+    resources = resource_rows()
+    live = [s for s in sows if s["status"] in ("Live", "Ending soon")]
+    active = [r for r in resources if r["status"] in ("Active", "Ending soon")]
     stats = {
-        "live": sum(s["status"] == "Live" for s in sows),
+        "total": len(sows),
+        "live": len(live),
+        "ending": sum(s["status"] == "Ending soon" for s in sows),
         "ended": sum(s["status"] == "Ended" for s in sows),
         "upcoming": sum(s["status"] == "Upcoming" for s in sows),
-        "total_sows": len(sows),
-        "ccns": db.execute("SELECT COUNT(*) FROM ccn").fetchone()[0],
+        "ccns": sum(s["ccn_count"] for s in sows),
         "sows_with_ccns": sum(s["ccn_count"] > 0 for s in sows),
-        "people": db.execute("SELECT COUNT(DISTINCT LOWER(TRIM(name))) FROM resource").fetchone()[0],
-        "assignments": db.execute("SELECT COUNT(*) FROM resource").fetchone()[0],
-        "sow_value": sow_value,
-        "ccn_value": ccn_value,
-        "total_value": sow_value + ccn_value,
+        "people": len({r["name"] for r in resources}),
+        "active_people": len({r["name"] for r in active}),
+        "sow_value": sum(s["value"] for s in sows),
+        "ccn_value": sum(s["ccn_value"] for s in sows),
     }
-    return render_template("index.html", sows=sows, stats=stats, today=today)
+    stats["total_value"] = stats["sow_value"] + stats["ccn_value"]
+    stats["billed"] = sum(s["billed"] for s in sows)
+    stats["profit"] = stats["billed"] - sum(s["cost"] for s in sows)
+    stats["gp"] = gp(stats["billed"], stats["billed"] - stats["profit"])
+    programmes = []
+    for name in PROGRAMMES:
+        own = [s for s in sows if s["programme"] == name]
+        programmes.append({
+            "name": name,
+            "sows": len(own),
+            "live": sum(s in live for s in own),
+            "ccns": sum(s["ccn_count"] for s in own),
+            "people": len({r["name"] for r in active if r["programme"] == name}),
+            "value": sum(s["total_value"] for s in own),
+            "gp": gp(sum(s["billed"] for s in own), sum(s["cost"] for s in own)),
+        })
+    live.sort(key=lambda s: s["total_value"], reverse=True)
+    leaving = [r for r in resources if r["status"] == "Ending soon"]
+    return render_template(
+        "dashboard.html",
+        s=stats,
+        programmes=programmes,
+        top_live=live[:8],
+        max_value=max([s["total_value"] for s in live] + [1]),
+        ending_sows=[s for s in sows if s["status"] == "Ending soon"],
+        leaving=leaving[:6],
+        leaving_count=len(leaving),
+        low_gp=sorted([s for s in sows if s["gp"] < GP_TARGET and s["status"] != "Ended"], key=lambda s: s["gp"]),
+        today=date.today().isoformat(),
+        soon_days=ENDING_SOON_DAYS,
+    )
+
+
+@app.route("/sows")
+def sows():
+    q = request.args.get("q", "").strip().lower()
+    wanted = request.args.get("status", "")
+    programme = request.args.get("programme", "")
+    rows = [s for s in sow_rows() if matches(s, q, wanted, programme, ["reference", "title", "po_number"])]
+    return render_template("sows.html", sows=rows, q=q, wanted=wanted, programme=programme, programmes=PROGRAMMES)
 
 
 @app.route("/sow/new", methods=["GET", "POST"])
 def new_sow():
-    error = None
-    form = request.form
+    data, error = {}, None
     if request.method == "POST":
-        value, error = validate_sow(form)
+        data, error = clean_sow(request.form)
         if not error:
             try:
-                db = get_db()
-                cur = db.execute(
-                    "INSERT INTO sow (reference, title, start_date, end_date, po_number, value) VALUES (?,?,?,?,?,?)",
-                    (form["reference"].strip(), form["title"].strip(), form["start_date"], form["end_date"],
-                     form.get("po_number", "").strip(), value),
-                )
-                db.commit()
+                cur = insert("sow", data)
+                get_db().commit()
+                flash(f"{data['reference']} created.")
                 return redirect(url_for("sow_detail", sow_id=cur.lastrowid))
             except sqlite3.IntegrityError:
                 error = "A SOW with that reference already exists."
-    return render_template("sow_form.html", error=error, form=form, heading="New Statement of Work", button="Save SOW")
+    return render_template("sow_form.html", form=data, error=error, heading="New Statement of Work", programmes=PROGRAMMES)
+
+
+@app.route("/sow/<int:sow_id>")
+def sow_detail(sow_id):
+    get_or_404("sow", sow_id)
+    sow = next(s for s in sow_rows() if s["id"] == sow_id)
+    ccns = get_db().execute("SELECT * FROM ccn WHERE sow_id = ? ORDER BY start_date", (sow_id,)).fetchall()
+    return render_template("sow.html", sow=sow, ccns=ccns, resources=resource_rows(sow_id))
 
 
 @app.route("/sow/<int:sow_id>/edit", methods=["GET", "POST"])
 def edit_sow(sow_id):
-    db = get_db()
-    sow = db.execute("SELECT * FROM sow WHERE id = ?", (sow_id,)).fetchone()
-    if sow is None:
-        abort(404)
-    error = None
-    form = request.form if request.method == "POST" else sow
+    data, error = dict(get_or_404("sow", sow_id)), None
     if request.method == "POST":
-        value, error = validate_sow(form)
+        data, error = clean_sow(request.form)
         if not error:
             try:
-                db.execute(
-                    """UPDATE sow SET reference = ?, title = ?, start_date = ?, end_date = ?, po_number = ?, value = ?
-                       WHERE id = ?""",
-                    (form["reference"].strip(), form["title"].strip(), form["start_date"], form["end_date"],
-                     form.get("po_number", "").strip(), value, sow_id),
-                )
-                db.commit()
+                update("sow", sow_id, data)
+                get_db().commit()
+                flash(f"{data['reference']} updated.")
                 return redirect(url_for("sow_detail", sow_id=sow_id))
             except sqlite3.IntegrityError:
                 error = "Another SOW already uses that reference."
-    return render_template("sow_form.html", error=error, form=form, heading=f"Edit {sow['reference']}",
-                           button="Save changes", cancel=url_for("sow_detail", sow_id=sow_id))
+    return render_template("sow_form.html", form=data, error=error, heading="Edit Statement of Work",
+                           programmes=PROGRAMMES, cancel=url_for("sow_detail", sow_id=sow_id))
 
 
-@app.route("/sow/<int:sow_id>")
-def sow_detail(sow_id, error=None):
-    db = get_db()
-    sow = db.execute("SELECT * FROM sow WHERE id = ?", (sow_id,)).fetchone()
-    if sow is None:
-        abort(404)
-    ccns = db.execute("SELECT * FROM ccn WHERE sow_id = ? ORDER BY start_date", (sow_id,)).fetchall()
-    resources = db.execute(
-        """SELECT r.*, c.reference AS ccn_reference FROM resource r
-           LEFT JOIN ccn c ON c.id = r.ccn_id
-           WHERE r.sow_id = ? ORDER BY r.start_date, r.name""",
-        (sow_id,),
-    ).fetchall()
-    total = sow["value"] + sum(c["value"] for c in ccns)
-    return render_template("sow.html", sow=sow, ccns=ccns, resources=resources, error=error,
-                           status=sow_status(sow, date.today().isoformat()), total=total)
+@app.route("/sow/<int:sow_id>/delete", methods=["POST"])
+def delete_sow(sow_id):
+    sow = get_or_404("sow", sow_id)
+    get_db().execute("DELETE FROM sow WHERE id = ?", (sow_id,))
+    get_db().commit()
+    flash(f"{sow['reference']} deleted, along with its CCNs and resources.")
+    return redirect(url_for("sows"))
 
 
-@app.route("/sow/<int:sow_id>/ccn", methods=["POST"])
-def add_ccn(sow_id):
-    f = request.form
-    error = check_dates(f.get("start_date", ""), f.get("end_date", ""))
-    if not error and not f.get("reference"):
-        error = "CCN reference is required."
-    value, value_error = parse_value(f.get("value", ""))
-    error = error or value_error
-    if error:
-        return sow_detail(sow_id, error=error), 400
-    db = get_db()
-    db.execute(
-        "INSERT INTO ccn (sow_id, reference, description, start_date, end_date, po_number, value) VALUES (?,?,?,?,?,?,?)",
-        (sow_id, f["reference"], f.get("description"), f["start_date"], f["end_date"], f.get("po_number"), value),
-    )
-    db.commit()
-    return redirect(url_for("sow_detail", sow_id=sow_id))
+@app.route("/sow/<int:sow_id>/ccn", methods=["GET", "POST"])
+def new_ccn(sow_id):
+    sow = get_or_404("sow", sow_id)
+    data, error = {}, None
+    if request.method == "POST":
+        data, error = clean_ccn(request.form)
+        if not error:
+            insert("ccn", {"sow_id": sow_id, **data})
+            get_db().commit()
+            flash(f"{data['reference']} added to {sow['reference']}.")
+            return redirect(url_for("sow_detail", sow_id=sow_id))
+    return render_template("ccn_form.html", form=data, error=error, sow=sow, types=CCN_TYPES,
+                           heading=f"New CCN for {sow['reference']}")
 
 
-@app.route("/sow/<int:sow_id>/resource", methods=["POST"])
-def add_resource(sow_id):
-    f = request.form
-    error = check_dates(f.get("start_date", ""), f.get("end_date", ""))
-    if not error and not (f.get("name") and f.get("role_title")):
-        error = "Name and role title are required."
-    if not error:
-        try:
-            day_rate = float(f.get("day_rate", ""))
-        except ValueError:
-            error = "Day rate must be a number."
-    if error:
-        return sow_detail(sow_id, error=error), 400
-    db = get_db()
-    db.execute(
-        "INSERT INTO resource (sow_id, ccn_id, name, role_title, day_rate, start_date, end_date) VALUES (?,?,?,?,?,?,?)",
-        (sow_id, f.get("ccn_id") or None, f["name"], f["role_title"], day_rate, f["start_date"], f["end_date"]),
-    )
-    db.commit()
-    return redirect(url_for("sow_detail", sow_id=sow_id))
+@app.route("/ccn/<int:ccn_id>/edit", methods=["GET", "POST"])
+def edit_ccn(ccn_id):
+    data, error = dict(get_or_404("ccn", ccn_id)), None
+    sow = get_or_404("sow", data["sow_id"])
+    if request.method == "POST":
+        data, error = clean_ccn(request.form)
+        if not error:
+            update("ccn", ccn_id, data)
+            get_db().commit()
+            flash(f"{data['reference']} updated.")
+            return redirect(url_for("sow_detail", sow_id=sow["id"]))
+    return render_template("ccn_form.html", form=data, error=error, sow=sow, types=CCN_TYPES, heading="Edit CCN")
+
+
+@app.route("/ccn/<int:ccn_id>/delete", methods=["POST"])
+def delete_ccn(ccn_id):
+    ccn = get_or_404("ccn", ccn_id)
+    get_db().execute("DELETE FROM ccn WHERE id = ?", (ccn_id,))
+    get_db().commit()
+    flash(f"{ccn['reference']} deleted. Its resources now sit under the original SOW.")
+    return redirect(url_for("sow_detail", sow_id=ccn["sow_id"]))
+
+
+def resource_form(sow, data, error, heading):
+    ccns = get_db().execute("SELECT id, reference FROM ccn WHERE sow_id = ? ORDER BY reference", (sow["id"],)).fetchall()
+    return render_template("resource_form.html", form=data, error=error, sow=sow, ccns=ccns, heading=heading)
+
+
+def clean_resource(form, sow_id):
+    data, error = clean(form, RESOURCE_FIELDS, ["name", "role_title", "day_rate", "cost_rate", "start_date", "end_date"],
+                        ["day_rate", "cost_rate"])
+    data["ccn_id"] = data["ccn_id"] or None
+    if not error and data["ccn_id"]:
+        owner = get_db().execute("SELECT sow_id FROM ccn WHERE id = ?", (data["ccn_id"],)).fetchone()
+        if owner is None or owner["sow_id"] != sow_id:
+            error = "That CCN doesn't belong to this SOW."
+    return data, error
+
+
+@app.route("/sow/<int:sow_id>/resource", methods=["GET", "POST"])
+def new_resource(sow_id):
+    sow = get_or_404("sow", sow_id)
+    data, error = {}, None
+    if request.method == "POST":
+        data, error = clean_resource(request.form, sow_id)
+        if not error:
+            insert("resource", {"sow_id": sow_id, **data})
+            get_db().commit()
+            flash(f"{data['name']} added to {sow['reference']}.")
+            return redirect(url_for("sow_detail", sow_id=sow_id))
+    return resource_form(sow, data, error, f"Add resource to {sow['reference']}")
+
+
+@app.route("/resource/<int:resource_id>/edit", methods=["GET", "POST"])
+def edit_resource(resource_id):
+    data, error = dict(get_or_404("resource", resource_id)), None
+    sow = get_or_404("sow", data["sow_id"])
+    if request.method == "POST":
+        data, error = clean_resource(request.form, sow["id"])
+        if not error:
+            update("resource", resource_id, data)
+            get_db().commit()
+            flash(f"{data['name']} updated.")
+            return redirect(url_for("sow_detail", sow_id=sow["id"]))
+    return resource_form(sow, data, error, "Edit resource")
+
+
+@app.route("/resource/<int:resource_id>/delete", methods=["POST"])
+def delete_resource(resource_id):
+    r = get_or_404("resource", resource_id)
+    get_db().execute("DELETE FROM resource WHERE id = ?", (resource_id,))
+    get_db().commit()
+    flash(f"{r['name']} removed.")
+    return redirect(url_for("sow_detail", sow_id=r["sow_id"]))
+
+
+@app.route("/resources")
+def resources():
+    q = request.args.get("q", "").strip().lower()
+    wanted = request.args.get("status", "")
+    programme = request.args.get("programme", "")
+    rows = [r for r in resource_rows() if matches(r, q, wanted, programme, ["name", "role_title", "sow_reference", "ccn_reference"])]
+    return render_template("resources.html", resources=rows, q=q, wanted=wanted, programme=programme, programmes=PROGRAMMES)
+
+
+@app.route("/resources.csv")
+def resources_csv():
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Name", "Role title", "Programme", "SOW", "CCN", "Day rate", "Cost rate", "Start date", "End date",
+                     "Status", "Billed value", "Cost", "GP%"])
+    for r in resource_rows():
+        writer.writerow([r["name"], r["role_title"], r["programme"], r["sow_reference"], r["ccn_reference"] or "",
+                         r["day_rate"], r["cost_rate"], r["start_date"], r["end_date"], r["status"],
+                         r["billed"], r["cost"], round(r["gp"], 1)])
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=resources.csv"})
 
 
 init_db()
