@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Dashboard</h1>
+<p class="meta">As of {{ today }}</p>
+
+<div class="tiles">
+  <div class="tile"><span>Live SOWs</span><b>{{ stats.live }}</b><small>of {{ stats.total_sows }} in total</small></div>
+  <div class="tile"><span>Ended SOWs</span><b>{{ stats.ended }}</b><small>{{ stats.upcoming }} upcoming</small></div>
+  <div class="tile"><span>CCNs</span><b>{{ stats.ccns }}</b><small>linked to {{ stats.sows_with_ccns }} SOW{{ '' if stats.sows_with_ccns == 1 else 's' }}</small></div>
+  <div class="tile"><span>Resources</span><b>{{ stats.people }}</b><small>{{ stats.assignments }} assignments</small></div>
+  <div class="tile wide"><span>Total contract value</span><b>{{ stats.total_value | money }}</b><small>SOWs {{ stats.sow_value | money }} · CCNs {{ stats.ccn_value | money }}</small></div>
+</div>
+
+<h2>Statements of Work</h2>
+<p><a class="button" href="{{ url_for('new_sow') }}">+ New SOW</a></p>
+<table>
+  <tr><th>Reference</th><th>Title</th><th>Status</th><th>Start</th><th>End</th><th>PO number</th><th class="num">SOW value</th><th class="num">CCN value</th><th>CCNs</th><th>Resources</th></tr>
+  {% for s in sows %}
+  <tr>
+    <td><a href="{{ url_for('sow_detail', sow_id=s.id) }}">{{ s.reference }}</a></td>
+    <td>{{ s.title }}</td>
+    <td><span class="pill {{ s.status | lower }}">{{ s.status }}</span></td>
+    <td>{{ s.start_date }}</td>
+    <td>{{ s.end_date }}</td>
+    <td>{{ s.po_number or '—' }}</td>
+    <td class="num">{{ s.value | money }}</td>
+    <td class="num">{{ s.ccn_value | money }}</td>
+    <td>{{ s.ccn_count }}</td>
+    <td>{{ s.resource_count }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="10">No SOWs yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

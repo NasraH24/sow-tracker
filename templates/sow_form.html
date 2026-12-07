@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<form method="post" style="background:#fff;padding:16px;max-width:420px">
+  <label>Reference</label><input name="reference" value="{{ form.reference or '' }}" required>
+  <label>Title</label><input name="title" value="{{ form.title or '' }}" required style="width:100%">
+  <label>Start date</label><input type="date" name="start_date" value="{{ form.start_date or '' }}" required>
+  <label>End date</label><input type="date" name="end_date" value="{{ form.end_date or '' }}" required>
+  <label>PO number</label><input name="po_number" value="{{ form.po_number or '' }}">
+  <label>Contract value (£)</label><input type="number" name="value" step="0.01" min="0" value="{{ form.value if form.value is not none else '' }}">
+  <p>
+    <button type="submit">{{ button }}</button>
+    {% if cancel %}<a href="{{ cancel }}" style="margin-left:10px">Cancel</a>{% endif %}
+  </p>
+</form>
+{% endblock %}

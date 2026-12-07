@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ sow.reference }} – {{ sow.title }}</h1>
+<p class="meta">
+  <span class="pill {{ status | lower }}">{{ status }}</span>
+  {{ sow.start_date }} to {{ sow.end_date }} · PO {{ sow.po_number or '—' }} ·
+  SOW value {{ sow.value | money }} · Total incl. CCNs {{ total | money }}
+</p>
+<p><a class="button" href="{{ url_for('edit_sow', sow_id=sow.id) }}">Edit SOW</a></p>
+
+<h2>Contract Change Notes</h2>
+<table>
+  <tr><th>Reference</th><th>Description</th><th>Start</th><th>End</th><th>PO number</th><th class="num">Value</th></tr>
+  {% for c in ccns %}
+  <tr><td>{{ c.reference }}</td><td>{{ c.description or '' }}</td><td>{{ c.start_date }}</td><td>{{ c.end_date }}</td><td>{{ c.po_number or '—' }}</td><td class="num">{{ c.value | money }}</td></tr>
+  {% else %}
+  <tr><td colspan="6">No CCNs yet.</td></tr>
+  {% endfor %}
+</table>
+<form class="inline" method="post" action="{{ url_for('add_ccn', sow_id=sow.id) }}">
+  <input name="reference" placeholder="CCN ref" required>
+  <input name="description" placeholder="Description">
+  <input type="date" name="start_date" required>
+  <input type="date" name="end_date" required>
+  <input name="po_number" placeholder="PO number">
+  <input name="value" type="number" step="0.01" min="0" placeholder="Value (£)">
+  <button type="submit">Add CCN</button>
+</form>
+
+<h2>Resources</h2>
+<table>
+  <tr><th>Name</th><th>Role title</th><th>Day rate</th><th>Start</th><th>End</th><th>Under</th></tr>
+  {% for r in resources %}
+  <tr><td>{{ r.name }}</td><td>{{ r.role_title }}</td><td>£{{ '%.2f' % r.day_rate }}</td><td>{{ r.start_date }}</td><td>{{ r.end_date }}</td><td>{{ r.ccn_reference or 'Original SOW' }}</td></tr>
+  {% else %}
+  <tr><td colspan="6">No resources yet.</td></tr>
+  {% endfor %}
+</table>
+<form class="inline" method="post" action="{{ url_for('add_resource', sow_id=sow.id) }}">
+  <input name="name" placeholder="Name" required>
+  <input name="role_title" placeholder="Role title" required>
+  <input name="day_rate" type="number" step="0.01" min="0" placeholder="Day rate (£)" required>
+  <input type="date" name="start_date" required>
+  <input type="date" name="end_date" required>
+  <select name="ccn_id">
+    <option value="">Original SOW</option>
+    {% for c in ccns %}<option value="{{ c.id }}">{{ c.reference }}</option>{% endfor %}
+  </select>
+  <button type="submit">Add resource</button>
+</form>
+{% endblock %}
